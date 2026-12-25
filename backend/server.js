@@ -5,165 +5,257 @@ const bodyParser = require("body-parser");
 const mysql = require("mysql2");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-require('dotenv').config({ quiet: true });
+const path = require("path");
+
+// Load environment variables from backend/.env
+require("dotenv").config({
+    path: path.join(__dirname, ".env"),
+    quiet: true
+});
 
 const app = express();
 
-// ======================================
-// 🔧 Middleware Setup
-// ======================================
+// Middleware Setup
 app.use(cors());
 app.use(bodyParser.json());
 
-// ======================================
-// 💾 MySQL Database Connection
-// ======================================
+// MySQL Database Connection
 const db = mysql.createConnection({
-  host: "localhost",
-  user: "root",          // ⚠️ change if needed
-  password: "bhavna12345",          // ⚠️ add your MySQL password
-  database: "coffeemint"
+    host: "localhost",
+    user: "root",
+    password: process.env.DB_PASSWORD,
+    database: "coffeemint"
 });
 
 db.connect((err) => {
-  if (err) {
-    console.error("❌ Database connection failed:", err.message);
-  } else {
-    console.log("✅ Connected to MySQL Database");
-  }
+    if (err) {
+        console.error("Database connection failed:", err.message);
+    } else {
+        console.log("Connected to MySQL Database");
+    }
 });
 
-// ======================================
-// 🔑 JWT Verification Middleware
-// ======================================
+// JWT Verification Middleware
 function verifyToken(req, res, next) {
-  const token = req.header("Authorization");
+    const token = req.header("Authorization");
 
-  if (!token) {
-    return res.status(401).json({ msg: "Access denied. No token provided." });
-  }
+    if (!token) {
+        return res.status(401).json({
+            msg: "Access denied. No token provided."
+        });
+    }
 
-  try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || "secretkey");
-    req.user = decoded;
-    next();
-  } catch (err) {
-    res.status(400).json({ msg: "Invalid token." });
-  }
+    try {
+        const decoded = jwt.verify(
+            token,
+            process.env.JWT_SECRET || "secretkey"
+        );
+
+        req.user = decoded;
+        next();
+    } catch (err) {
+        return res.status(400).json({
+            msg: "Invalid token."
+        });
+    }
 }
 
-// ======================================
-// 🏁 Root Route
-// ======================================
+// Root Route
 app.get("/", (req, res) => {
-  res.send("☕ CoffeeMint Backend API is running...");
+    res.send("CoffeeMint Backend API is running...");
 });
 
-// ======================================
-// 👤 USER AUTHENTICATION ROUTES
-// ======================================
-
-// --- Register ---
+// USER REGISTRATION
 app.post("/api/auth/register", async (req, res) => {
-  const { name, email, password } = req.body;
-  if (!name || !email || !password)
-    return res.status(400).json({ msg: "All fields are required." });
+    const { name, email, password } = req.body;
 
-  db.query("SELECT * FROM users WHERE email = ?", [email], async (err, results) => {
-    if (err) return res.status(500).json({ msg: "Database error." });
-    if (results.length > 0)
-      return res.status(400).json({ msg: "User already exists." });
-
-    const hashedPassword = await bcrypt.hash(password, 10);
+    if (!name || !email || !password) {
+        return res.status(400).json({
+            msg: "All fields are required."
+        });
+    }
 
     db.query(
-      "INSERT INTO users (name, email, password) VALUES (?, ?, ?)",
-      [name, email, hashedPassword],
-      (err) => {
-        if (err) return res.status(500).json({ msg: "Error registering user." });
-        res.json({ msg: "User registered successfully!" });
-      }
+        "SELECT * FROM users WHERE email = ?",
+        [email],
+        async (err, results) => {
+            if (err) {
+                return res.status(500).json({
+                    msg: "Database error."
+                });
+            }
+
+            if (results.length > 0) {
+                return res.status(400).json({
+                    msg: "User already exists."
+                });
+            }
+
+            try {
+                const hashedPassword = await bcrypt.hash(password, 10);
+
+                db.query(
+                    "INSERT INTO users (name, email, password) VALUES (?, ?, ?)",
+                    [name, email, hashedPassword],
+                    (err) => {
+                        if (err) {
+                            return res.status(500).json({
+                                msg: "Error registering user."
+                            });
+                        }
+
+                        return res.json({
+                            msg: "User registered successfully!"
+                        });
+                    }
+                );
+            } catch (error) {
+                return res.status(500).json({
+                    msg: "Server error."
+                });
+            }
+        }
     );
-  });
 });
 
-// --- Login ---
+// USER LOGIN
 app.post("/api/auth/login", (req, res) => {
-  const { email, password } = req.body;
-  if (!email || !password)
-    return res.status(400).json({ msg: "Email and password are required." });
+    const { email, password } = req.body;
 
-  db.query("SELECT * FROM users WHERE email = ?", [email], async (err, results) => {
-    if (err) return res.status(500).json({ msg: "Database error." });
-    if (results.length === 0)
-      return res.status(400).json({ msg: "Invalid email or password." });
+    if (!email || !password) {
+        return res.status(400).json({
+            msg: "Email and password are required."
+        });
+    }
 
-    const user = results[0];
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch)
-      return res.status(400).json({ msg: "Invalid email or password." });
+    db.query(
+        "SELECT * FROM users WHERE email = ?",
+        [email],
+        async (err, results) => {
+            if (err) {
+                return res.status(500).json({
+                    msg: "Database error."
+                });
+            }
 
-    const token = jwt.sign({ id: user.id }, process.env.JWT_SECRET || "secretkey", {
-      expiresIn: "2h",
-    });
+            if (results.length === 0) {
+                return res.status(400).json({
+                    msg: "Invalid email or password."
+                });
+            }
 
-    res.json({ msg: "Login successful!", token });
-  });
+            try {
+                const user = results[0];
+
+                const isMatch = await bcrypt.compare(
+                    password,
+                    user.password
+                );
+
+                if (!isMatch) {
+                    return res.status(400).json({
+                        msg: "Invalid email or password."
+                    });
+                }
+
+                const token = jwt.sign(
+                    { id: user.id },
+                    process.env.JWT_SECRET || "secretkey",
+                    { expiresIn: "2h" }
+                );
+
+                return res.json({
+                    msg: "Login successful!",
+                    token
+                });
+
+            } catch (error) {
+                return res.status(500).json({
+                    msg: "Login error."
+                });
+            }
+        }
+    );
 });
 
-// ======================================
-// 🧾 ORDER ROUTES
-// ======================================
-
-// --- Place New Order ---
+// PLACE NEW ORDER
 app.post("/api/orders/create", verifyToken, (req, res) => {
-  const userId = req.user.id;
-  const { order_details, total_amount } = req.body;
+    const userId = req.user.id;
+    const { order_details, total_amount } = req.body;
 
-  if (!order_details || !total_amount)
-    return res.status(400).json({ msg: "Order details and total amount required." });
-
-  db.query(
-    "INSERT INTO orders (user_id, order_details, total_amount) VALUES (?, ?, ?)",
-    [userId, JSON.stringify(order_details), total_amount],
-    (err) => {
-      if (err) return res.status(500).json({ msg: "Error placing order." });
-      res.json({ msg: "Order placed successfully!" });
+    if (!order_details || total_amount == null) {
+        return res.status(400).json({
+            msg: "Order details and total amount required."
+        });
     }
-  );
+
+    db.query(
+        "INSERT INTO orders (user_id, order_details, total_amount) VALUES (?, ?, ?)",
+        [userId, JSON.stringify(order_details), total_amount],
+        (err) => {
+            if (err) {
+                return res.status(500).json({
+                    msg: "Error placing order."
+                });
+            }
+
+            return res.json({
+                msg: "Order placed successfully!"
+            });
+        }
+    );
 });
 
-// --- Get All Orders for Logged-in User ---
+// GET USER ORDERS
 app.get("/api/orders/my-orders", verifyToken, (req, res) => {
-  const userId = req.user.id;
+    const userId = req.user.id;
 
-  db.query("SELECT * FROM orders WHERE user_id = ?", [userId], (err, results) => {
-    if (err) return res.status(500).json({ msg: "Error fetching orders." });
-    res.json(results);
-  });
+    db.query(
+        "SELECT * FROM orders WHERE user_id = ?",
+        [userId],
+        (err, results) => {
+            if (err) {
+                return res.status(500).json({
+                    msg: "Error fetching orders."
+                });
+            }
+
+            return res.json(results);
+        }
+    );
 });
 
-// --- Cancel Order (Delete) ---
+// CANCEL ORDER
 app.delete("/api/orders/:id", verifyToken, (req, res) => {
-  const userId = req.user.id;
-  const orderId = req.params.id;
+    const userId = req.user.id;
+    const orderId = req.params.id;
 
-  db.query(
-    "DELETE FROM orders WHERE id = ? AND user_id = ?",
-    [orderId, userId],
-    (err, result) => {
-      if (err) return res.status(500).json({ msg: "Error deleting order." });
-      if (result.affectedRows === 0)
-        return res.status(404).json({ msg: "Order not found or unauthorized." });
-      res.json({ msg: "Order cancelled successfully!" });
-    }
-  );
+    db.query(
+        "DELETE FROM orders WHERE id = ? AND user_id = ?",
+        [orderId, userId],
+        (err, result) => {
+            if (err) {
+                return res.status(500).json({
+                    msg: "Error deleting order."
+                });
+            }
+
+            if (result.affectedRows === 0) {
+                return res.status(404).json({
+                    msg: "Order not found or unauthorized."
+                });
+            }
+
+            return res.json({
+                msg: "Order cancelled successfully!"
+            });
+        }
+    );
 });
 
-// ======================================
-// 🚀 Start the Server
-// ======================================
+// START SERVER
 const PORT = process.env.PORT || 5000;
+
 app.listen(PORT, () => {
-  console.log(`🚀 Server running on http://localhost:${PORT}`);
+    console.log(`Server running on http://localhost:${PORT}`);
 });
