@@ -325,21 +325,34 @@
 
   <!-- Auth + Navbar Status -->
   <script>
-    document.addEventListener("DOMContentLoaded", () => {
-      const token = localStorage.getItem("token");
-      const authItem = document.getElementById("auth-item");
+document.addEventListener("DOMContentLoaded", () => {
+    const authItem = document.getElementById("auth-item");
+    const isGitHub = window.location.hostname.endsWith("github.io");
 
-      if (token) {
+    const loginPage = isGitHub ? "login-demo.html" : "login.html";
+
+    const demoUser = localStorage.getItem("coffeeMintDemoUser");
+    const token = localStorage.getItem("token");
+
+    if (isGitHub && demoUser) {
         authItem.innerHTML = '<a href="#" class="nav-link" id="logoutLink">Logout</a>';
-        document.getElementById("logoutLink").addEventListener("click", () => {
-          localStorage.removeItem("token");
-          alert("Logged out successfully!");
-          window.location.reload();
+    } else if (!isGitHub && token) {
+        authItem.innerHTML = '<a href="#" class="nav-link" id="logoutLink">Logout</a>';
+    } else {
+        authItem.innerHTML = `<a href="${loginPage}" class="nav-link">Login</a>`;
+    }
+
+    const logoutLink = document.getElementById("logoutLink");
+
+    if (logoutLink) {
+        logoutLink.addEventListener("click", (e) => {
+            e.preventDefault();
+            localStorage.removeItem(isGitHub ? "coffeeMintDemoUser" : "token");
+            alert("Logged out successfully!");
+            window.location.reload();
         });
-      } else {
-        authItem.innerHTML = '<a href="login.html" class="nav-link">Login</a>';
-      }
-    });
-  </script>
+    }
+});
+</script>
 </body>
 </html>
